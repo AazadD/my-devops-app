@@ -1,0 +1,32 @@
+name: Deploy Task Tracker to LocalStack
+
+on:
+  push:
+    branches: ["main"]
+
+jobs:
+  deploy:
+    runs-on: self-hosted
+
+    steps:
+      - name: Checkout code from GitHub
+        uses: actions/checkout@v4
+
+      - name: Package Python Lambda
+        run: |
+          if [ -f app.py ]; then
+            zip -r app.zip app.py
+          fi
+
+      - name: Provision Infrastructure with Terraform
+        run: |
+          terraform init
+          terraform apply -auto-approve
+
+      - name: Inject API URL and Sync Frontend to S3
+        run: |
+          API_ID=$(terraform output -raw api_url | grep -oE '[a-z0-9]{10}' | head -n 1)
+          if [ -n "$API_ID" ]; then
+            sed -i "s|http://.*execute-api.*|http://localhost:4566/_aws/execute-api/${API_ID}/dev/tasks\";|g" index.html
+          fi
+          aws --endpoint-url=http://localhost:4566 s3 cp index.html s3://task-tracker-web/index.html --content-type "text/html"
